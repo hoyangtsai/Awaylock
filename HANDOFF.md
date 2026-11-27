@@ -9,7 +9,7 @@
 - **核心邏輯已用 Rust 重寫並分層**（原本全是 Swift），為未來支援 Linux 做準備。
 - **macOS 介面維持 Swift 原生（SwiftUI / AppKit）**，因為 egui 做不出原生外觀（使用者要求視窗和原本的 Swift 版一樣）。
   Swift 透過 C 介面呼叫 Rust。
-- 路徑：`~/Developer/AwayLock`
+- 路徑：`~/repos/awaylock`
 
 ## 架構（依賴方向：介面 → runtime → platform → core）
 | 位置 | 職責 |
