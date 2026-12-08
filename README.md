@@ -59,7 +59,7 @@ cargo test --workspace
 
 ## Installation (Homebrew)
 ```bash
-brew install --cask hoyangtsai/app/awaylock
+brew install --cask hoyangtsai/tap/awaylock
 ```
 Only Apple Silicon (arm64) builds are currently available. The app is not notarized by Apple. Homebrew automatically removes the quarantine attribute during installation, allowing the app to open directly.
 
@@ -77,9 +77,9 @@ The `Release` workflow (`.github/workflows/release.yml`) then:
 2. Runs `cargo test --workspace`.
 3. Runs `scripts/package-macos.sh` to build `awaylock-<version>-arm64.zip` and the cask file.
 4. Creates the GitHub release for the tag and uploads the ZIP.
-5. Commits the updated cask to `Casks/awaylock.rb` in the `hoyangtsai/homebrew-app` tap.
+5. Commits the updated cask to `Casks/awaylock.rb` in the `hoyangtsai/homebrew-tap` tap.
 
-`TAP_TOKEN` is a repository secret: a fine-grained personal access token with **Contents: Read and write** on `hoyangtsai/homebrew-app`. See [HANDOFF.md](HANDOFF.md) for details and troubleshooting.
+`TAP_TOKEN` is a repository secret: a fine-grained personal access token with **Contents: Read and write** on `hoyangtsai/homebrew-tap`. See [HANDOFF.md](HANDOFF.md) for details and troubleshooting.
 
 ## Usage
 1. Open the app and go to the **Devices** tab.

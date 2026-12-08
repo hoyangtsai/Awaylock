@@ -179,7 +179,7 @@ Debug 分頁的「掃描到的所有裝置」依名稱排序，每個裝置有�
 - 發布前需正式簽章與公證（目前僅 ad-hoc 簽章）。
 - 補上授權（LICENSE）。
 - Linux：補編譯驗證，決定介面方案（egui 或 GTK/Qt），評估狀態列圖示。
-- **自動發佈（已實作）：`.github/workflows/release.yml`。** 推送 `v*` 版本 tag 時，在 GitHub 上打包、發佈該 tag 的 Release，並更新 Homebrew tap（`hoyangtsai/homebrew-app` 的 `Casks/awaylock.rb`）。
+- **自動發佈（已實作）：`.github/workflows/release.yml`。** 推送 `v*` 版本 tag 時，在 GitHub 上打包、發佈該 tag 的 Release，並更新 Homebrew tap（`hoyangtsai/homebrew-tap` 的 `Casks/awaylock.rb`）。
   - **發版方式**：在要發佈的 commit（請在 `main` 上）打 tag 並推送，不需要手動打包或建立 Release：
     ```bash
     git tag v0.2.0
@@ -193,7 +193,7 @@ Debug 分頁的「掃描到的所有裝置」依名稱排序，每個裝置有�
     4. 為該 tag 建立 GitHub Release（`--verify-tag`，tag 已存在）並上傳 zip；若該版本的 Release 已存在（重跑失敗的 job），改成覆蓋上傳 zip（`--clobber`）。
     5. 把 `dist/awaylock.rb`（已填入 version 與 sha256，由 `packaging/homebrew/awaylock.rb.in` 渲染）複製到 tap 的 `Casks/awaylock.rb`，以 `github-actions[bot]` 身分 commit 並 push 到 tap 的 `main`。
   - **版本號**：取自 tag 名稱去掉開頭的 `v`（`v0.2.0` → `0.2.0`），由人決定。打包時用環境變數 `AWAYLOCK_VERSION`／`AWAYLOCK_BUILD` 覆寫 `Info.plist`（`CFBundleVersion` 是 `github.run_number`）；本機打包沒設定時用 `Info.plist` 原值，不影響發版。新版本號要比 tap 目前的版本高（最新已發佈是 `v0.1.9`），否則 cask 會被降版。
-  - **`TAP_TOKEN` secret**（設在 `hoyangtsai/awaylock` 的 Actions secrets）：Action 預設的 `GITHUB_TOKEN` 只能寫本倉庫，所以需要 fine-grained PAT：Repository access 選 **`hoyangtsai/homebrew-app`**（只選這一個），Permissions → Contents 為 **Read and write**，注意到期日（到期後要重建並再執行 `gh secret set TAP_TOKEN -R hoyangtsai/awaylock`）。只是修改既有 PAT 的權限時，同一串字會直接生效，不用更新 secret；若重建了 token 才要更新。用 `gh secret list -R hoyangtsai/awaylock` 的時間可以確認 secret 有沒有被換過。
+  - **`TAP_TOKEN` secret**（設在 `hoyangtsai/awaylock` 的 Actions secrets）：Action 預設的 `GITHUB_TOKEN` 只能寫本倉庫，所以需要 fine-grained PAT：Repository access 選 **`hoyangtsai/homebrew-tap`**（只選這一個），Permissions → Contents 為 **Read and write**，注意到期日（到期後要重建並再執行 `gh secret set TAP_TOKEN -R hoyangtsai/awaylock`）。只是修改既有 PAT 的權限時，同一串字會直接生效，不用更新 secret；若重建了 token 才要更新。用 `gh secret list -R hoyangtsai/awaylock` 的時間可以確認 secret 有沒有被換過。
   - **注意事項**：
     - 不要把 runner 改回 `macos-14`：曾出現 `The configuration 'macos-14-arm64-us-default' is not supported`，job 還沒開始就被取消。
     - 腳本裡變數後面緊接全形標點時要寫成 `${VAR}`（例如 `${MODE}）`）。CI 的 locale 不是 UTF-8，`$MODE）` 會被當成別的變數名稱，`set -u` 下直接中止。
