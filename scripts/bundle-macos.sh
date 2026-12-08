@@ -1,16 +1,16 @@
 #!/bin/bash
 # 打包 macOS App：Rust 核心（動態函式庫）+ Swift 原生介面，ad-hoc 簽章。
 # 用法：scripts/bundle-macos.sh [release|dev]
-#   release（預設）：發布版，不含任何 Debug 功能  → dist/awaylock.app
-#   dev            ：開發版，含 Debug 模式         → dist/awaylock Dev.app
+#   release（預設）：發布版，不含任何 Debug 功能  → dist/Awaylock.app
+#   dev            ：開發版，含 Debug 模式         → dist/Awaylock Dev.app
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 
 MODE="${1:-release}"
 case "$MODE" in
-  release) CARGO_FLAGS="--release"; PROFILE=release; SWIFT_CONFIG=release; APP="dist/awaylock.app";     BUNDLE_ID="com.awaylock.app";     NAME="awaylock" ;;
-  dev)     CARGO_FLAGS="";          PROFILE=debug;   SWIFT_CONFIG=debug;   APP="dist/awaylock Dev.app"; BUNDLE_ID="com.awaylock.app.dev"; NAME="awaylock Dev" ;;
+  release) CARGO_FLAGS="--release"; PROFILE=release; SWIFT_CONFIG=release; APP="dist/Awaylock.app";     BUNDLE_ID="com.awaylock.app";     NAME="Awaylock" ;;
+  dev)     CARGO_FLAGS="";          PROFILE=debug;   SWIFT_CONFIG=debug;   APP="dist/Awaylock Dev.app"; BUNDLE_ID="com.awaylock.app.dev"; NAME="Awaylock Dev" ;;
   *) echo "用法：$0 [release|dev]"; exit 2 ;;
 esac
 

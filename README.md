@@ -1,11 +1,11 @@
-# awaylock
+# Awaylock
 
 English | [繁體中文](README.zh-tw.md)
 
 A menu bar app that automatically locks your computer when you walk away. Currently supports macOS, with an architecture prepared for Linux.
 
-awaylock scans Bluetooth Low Energy (BLE) signals from devices you carry. While your computer is unlocked,
-if any device on your allowlist moves beyond the configured distance or stops being detected, awaylock automatically locks the screen.
+Awaylock scans Bluetooth Low Energy (BLE) signals from devices you carry. While your computer is unlocked,
+if any device on your allowlist moves beyond the configured distance or stops being detected, Awaylock automatically locks the screen.
 
 > **Status: In development.** The core logic is written in Rust, with a native Swift interface for macOS. The app builds and launches,
 > but Bluetooth scanning and actual screen locking have not yet been fully verified on real hardware. See “Limitations” below and [HANDOFF.md](HANDOFF.md) for known issues.
@@ -35,12 +35,12 @@ if any device on your allowlist moves beyond the configured distance or stops be
 
 ## Build and Run
 ```bash
-scripts/bundle-macos.sh release   # Release build → dist/awaylock.app
-scripts/bundle-macos.sh dev       # Development build → dist/awaylock Dev.app (includes the Debug tab)
+scripts/bundle-macos.sh release   # Release build → dist/Awaylock.app
+scripts/bundle-macos.sh dev       # Development build → dist/Awaylock Dev.app (includes the Debug tab)
 ```
 
 ```bash
-open dist/awaylock.app
+open dist/Awaylock.app
 ```
 
 - The script first compiles the Rust core into a dynamic library, then builds and links the Swift interface, and finally assembles the `.app` bundle.

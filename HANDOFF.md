@@ -1,4 +1,4 @@
-# awaylock 交接文件
+# Awaylock 交接文件
 
 最後更新：2026-11-19
 
@@ -9,7 +9,7 @@
 - **核心邏輯已用 Rust 重寫並分層**（原本全是 Swift），為未來支援 Linux 做準備。
 - **macOS 介面維持 Swift 原生（SwiftUI / AppKit）**，因為 egui 做不出原生外觀（使用者要求視窗和原本的 Swift 版一樣）。
   Swift 透過 C 介面呼叫 Rust。
-- 路徑：`~/repos/awaylock`
+- 路徑：`~/repos/Awaylock`
 
 ## 架構（依賴方向：介面 → runtime → platform → core）
 | 位置 | 職責 |
@@ -54,8 +54,8 @@
 
 ## 建置與執行
 ```bash
-scripts/bundle-macos.sh dev       # 開發版 → dist/awaylock Dev.app（含 Debug，bundle id com.awaylock.app.dev）
-scripts/bundle-macos.sh release   # 發布版 → dist/awaylock.app（不含 Debug 程式碼）
+scripts/bundle-macos.sh dev       # 開發版 → dist/Awaylock Dev.app（含 Debug，bundle id com.awaylock.app.dev）
+scripts/bundle-macos.sh release   # 發布版 → dist/Awaylock.app（不含 Debug 程式碼）
 cargo test --workspace            # 核心邏輯與狀態檢視測試
 ```
 - 腳本流程：`cargo build -p awaylock-ffi` → Swift 連結 `libawaylock_ffi.dylib` → 組成 `.app`
@@ -130,7 +130,7 @@ iPhone / Apple Watch 加入允許列表後，過一段時間會變成「掃描�
 **狀態：尚未實測，下面記錄表是空的。** 週期（約 15 分鐘）只是一般說法，沒有在這台 iPhone 上驗證。
 
 #### 準備
-1. `scripts/bundle-macos.sh dev`，開啟 `dist/awaylock Dev.app`（只有開發版有 Debug 分頁）。
+1. `scripts/bundle-macos.sh dev`，開啟 `dist/Awaylock Dev.app`（只有開發版有 Debug 分頁）。
 2. General 分頁勾選「Debug 模式」，出現 **Debug** 分頁。
 3. Mac 不要睡眠（接電源、插上不要闔蓋；可用 `caffeinate -d` 在終端機跑著）。藍牙保持開啟。
 4. iPhone 放在 Mac 旁邊約 0.5～1 公尺，**不要與 Mac 配對**，也先不要把它加入允許列表。
@@ -193,7 +193,7 @@ Debug 分頁的「掃描到的所有裝置」依名稱排序，每個裝置有�
     4. 為該 tag 建立 GitHub Release（`--verify-tag`，tag 已存在）並上傳 zip；若該版本的 Release 已存在（重跑失敗的 job），改成覆蓋上傳 zip（`--clobber`）。
     5. 把 `dist/awaylock.rb`（已填入 version 與 sha256，由 `packaging/homebrew/awaylock.rb.in` 渲染）複製到 tap 的 `Casks/awaylock.rb`，以 `github-actions[bot]` 身分 commit 並 push 到 tap 的 `main`。
   - **版本號**：取自 tag 名稱去掉開頭的 `v`（`v0.2.0` → `0.2.0`），由人決定。打包時用環境變數 `AWAYLOCK_VERSION`／`AWAYLOCK_BUILD` 覆寫 `Info.plist`（`CFBundleVersion` 是 `github.run_number`）；本機打包沒設定時用 `Info.plist` 原值，不影響發版。新版本號要比 tap 目前的版本高（最新已發佈是 `v0.1.9`），否則 cask 會被降版。
-  - **`TAP_TOKEN` secret**（設在 `hoyangtsai/awaylock` 的 Actions secrets）：Action 預設的 `GITHUB_TOKEN` 只能寫本倉庫，所以需要 fine-grained PAT：Repository access 選 **`hoyangtsai/homebrew-tap`**（只選這一個），Permissions → Contents 為 **Read and write**，注意到期日（到期後要重建並再執行 `gh secret set TAP_TOKEN -R hoyangtsai/awaylock`）。只是修改既有 PAT 的權限時，同一串字會直接生效，不用更新 secret；若重建了 token 才要更新。用 `gh secret list -R hoyangtsai/awaylock` 的時間可以確認 secret 有沒有被換過。
+  - **`TAP_TOKEN` secret**（設在 `hoyangtsai/Awaylock` 的 Actions secrets）：Action 預設的 `GITHUB_TOKEN` 只能寫本倉庫，所以需要 fine-grained PAT：Repository access 選 **`hoyangtsai/homebrew-tap`**（只選這一個），Permissions → Contents 為 **Read and write**，注意到期日（到期後要重建並再執行 `gh secret set TAP_TOKEN -R hoyangtsai/Awaylock`）。只是修改既有 PAT 的權限時，同一串字會直接生效，不用更新 secret；若重建了 token 才要更新。用 `gh secret list -R hoyangtsai/Awaylock` 的時間可以確認 secret 有沒有被換過。
   - **注意事項**：
     - 不要把 runner 改回 `macos-14`：曾出現 `The configuration 'macos-14-arm64-us-default' is not supported`，job 還沒開始就被取消。
     - 腳本裡變數後面緊接全形標點時要寫成 `${VAR}`（例如 `${MODE}）`）。CI 的 locale 不是 UTF-8，`$MODE）` 會被當成別的變數名稱，`set -u` 下直接中止。

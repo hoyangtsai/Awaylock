@@ -1,4 +1,4 @@
-# awaylock
+# Awaylock
 
 [English](README.md) | 繁體中文
 
@@ -35,12 +35,12 @@
 
 ## 建置與執行
 ```bash
-scripts/bundle-macos.sh release   # 發布版 → dist/awaylock.app
-scripts/bundle-macos.sh dev       # 開發版 → dist/awaylock Dev.app（含 Debug 分頁）
+scripts/bundle-macos.sh release   # 發布版 → dist/Awaylock.app
+scripts/bundle-macos.sh dev       # 開發版 → dist/Awaylock Dev.app（含 Debug 分頁）
 ```
 
 ```bash
-open dist/awaylock.app
+open dist/Awaylock.app
 ```
 
 - 腳本會先編譯 Rust 核心成動態函式庫，再編譯 Swift 介面並連結它，最後組成 `.app`。

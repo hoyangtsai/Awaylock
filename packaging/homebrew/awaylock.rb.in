@@ -2,20 +2,20 @@ cask "awaylock" do
   version "@VERSION@"
   sha256 "@SHA256@"
 
-  url "https://github.com/hoyangtsai/awaylock/releases/download/v#{version}/awaylock-#{version}-arm64.zip"
-  name "awaylock"
+  url "https://github.com/hoyangtsai/Awaylock/releases/download/v#{version}/awaylock-#{version}-arm64.zip"
+  name "Awaylock"
   desc "Menu bar app that locks your Mac when your phone or watch walks away"
-  homepage "https://github.com/hoyangtsai/awaylock"
+  homepage "https://github.com/hoyangtsai/Awaylock"
 
   depends_on arch: :arm64
   depends_on macos: :ventura
 
-  app "awaylock.app"
+  app "Awaylock.app"
 
   # The app is not notarized by Apple; remove the quarantine flag so it opens directly
   postflight_steps do
     run "/usr/bin/xattr",
-        args: ["-dr", "com.apple.quarantine", "{{appdir}}/awaylock.app"],
+        args: ["-dr", "com.apple.quarantine", "{{appdir}}/Awaylock.app"],
         must_succeed: false
   end
 

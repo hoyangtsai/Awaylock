@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 scripts/bundle-macos.sh release
 
-APP="dist/awaylock.app"
+APP="dist/Awaylock.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 ARCH="$(uname -m)"
 ZIP="dist/awaylock-$VERSION-$ARCH.zip"

@@ -76,7 +76,7 @@ jobs:
           else
             gh release create "v$VERSION" "dist/awaylock-$VERSION-arm64.zip" \
               --verify-tag \
-              --title "awaylock $VERSION" \
+              --title "Awaylock $VERSION" \
               --generate-notes
           fi
 

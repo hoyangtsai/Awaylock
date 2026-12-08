@@ -4,7 +4,7 @@ import Combine
 
 /// 工具列樣式的分頁（圖示在上、文字在下），像系統設定視窗。
 final class SettingsTabViewController: NSTabViewController {
-    static let windowTitle = "awaylock – Settings"
+    static let windowTitle = "Awaylock – Settings"
 
     #if DEBUG
     private var debugItem: NSTabViewItem?
