@@ -15,6 +15,7 @@ if any device on your allowlist moves beyond the configured distance or stops be
 - Settings window with a native macOS appearance and toolbar-style tabs. The app stays in the menu bar when the window is closed:
   - **General**: Launch at login and departure distance (1–5 meters, in 0.5-meter increments).
   - **Devices**: Scan nearby Bluetooth devices and manage the allowlist. Only devices whose names identify them as phones or watches are listed.
+    Each allowlisted device has a **Calibrate** menu (校正) for setting a lock point or calibrating at 1 meter (see “Calibration” below).
   - **About**
 - Distances are displayed in meters, so there is no need to interpret signal strength values.
 - Development builds include a **Debug** tab showing detected devices, live signals, and decision details. This code is entirely excluded from release builds.
@@ -25,6 +26,8 @@ if any device on your allowlist moves beyond the configured distance or stops be
 3. If any monitored device moves beyond the configured distance or stops being detected (no advertisement received for more than 15 seconds),
    and remains in that state for 3 consecutive checks (performed every 5 seconds), the screen is locked.
 4. Devices that have never been detected during the session do not trigger a lock.
+   A device counts as beyond the distance when its smoothed signal is weaker than its threshold. If the device has a lock point, that threshold
+   comes from the lock point instead of the distance setting (see “Calibration”).
 5. After a lock is triggered, the monitored device list is cleared. Monitoring restarts only after the computer has actually locked and is then unlocked again.
 
 ## Requirements
@@ -86,6 +89,26 @@ The `Release` workflow (`.github/workflows/release.yml`) then:
 2. Bring your phone, watch, or Bluetooth accessory close to your Mac. Find the closest device under “Nearby Devices” and click “Add.”
 3. Adjust the departure distance in **General**.
 4. While the computer is unlocked, walk away with the device. The screen will lock once the device exceeds the configured distance.
+5. Optional: set a lock point for the device for more reliable locking (see below).
+
+## Calibration
+Each allowlisted device has a **Calibrate** menu (校正) in the **Devices** tab. The device must currently be detected. For an iPhone, unlock it and keep the screen on while calibrating.
+
+- **Set lock point** (設定鎖定位置…): the most accurate option. After you click it, you have 10 seconds to carry the device to the spot where the Mac should lock.
+  Stand still there for about 20 seconds (at most 30) while the app collects readings. The measured signal, plus a 2 dB margin, becomes that device’s lock threshold directly,
+  so the distance setting and the distance model no longer apply to it. Automatic locking is paused while this runs.
+  The measurement must be between -95 and -50 dBm; a stronger value means the spot is too close to the Mac, and a weaker one is at the edge of reception.
+  Use **Clear lock point** (清除鎖定位置) to go back to the distance setting.
+- **Calibrate at 1 meter** (在 1 公尺校正): place the device about 1 meter from the Mac and keep it still for at least 6 seconds (at most 30).
+  The result (which must be between -70 and -35 dBm) replaces the default 1-meter signal for that device, which improves the displayed distance and the distance-based threshold.
+  Use **Reset 1-meter calibration** (重設 1 公尺校正) to undo it.
+
+Both values are also remembered by device name, so re-adding a device under the same name (for example, after an Apple device changes its identifier) keeps its calibration.
+
+### Signal smoothing
+The signal for each device is the **75th percentile** of its last 7 readings, not the median. Body blocking, pockets and multipath fading only ever weaken a Bluetooth signal,
+so the error is one-sided and a median makes devices look systematically farther away. The 75th percentile leans toward the stronger readings and still ignores a single unusually strong one.
+Calibration uses the same percentile, so calibrated values match the signal they are later compared against.
 
 ## Architecture
 
@@ -135,6 +158,7 @@ To support a new platform, add the corresponding implementations in `awaylock-pl
   Unnamed devices (such as an iPhone after its identifier changes) are hidden because their advertisements do not distinguish a phone from an iPad or Mac.
   Regular users cannot disable this filter. In development builds, enabling Debug mode allows the Devices tab to show all devices.
 - Distance is a rough estimate based on signal strength (approximately -59 dBm at 1 meter, with an environmental factor of 2.5). Walls, body obstruction, and carrying a phone in a pocket can all affect accuracy. Treat the distance as a reference only.
+  Setting a lock point avoids the distance model for locking decisions.
 - The Linux version has not been built or tested. Its tray icon requires an additional extension on GNOME.
 
 ## License

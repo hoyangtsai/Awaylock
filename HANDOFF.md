@@ -36,6 +36,7 @@
     同一支手機的其他廣播位址誤判成手機）。廣播代碼只用來辨認耳機、AirTag、AirPlay 裝置（0x07 / 0x12 / 0x09，社群逆向研究，
     非官方、未驗證）。開發版 Debug 分頁會顯示每個裝置的推測種類與原始代碼。
     **副作用**：iPhone 識別碼更換後，新的那一筆若沒有名稱就不會出現在一般模式的列表（需要靠開發版找出來）。
+    每個允許裝置有「校正」選單：「設定鎖定位置…」與「在 1 公尺校正」，以及對應的清除 / 重設（見下方「校正與訊號平滑」）。
   - **Debug**：只存在開發版，含 dBm 與判定細節
   - **About**
 - 一般使用者介面只顯示公尺，不顯示 dBm。
@@ -51,6 +52,28 @@
    20 秒內電腦沒鎖定（例如沒設「需要密碼：立即」）就放棄等待並重新開始。
 
 距離由 RSSI 粗估：`d = 10^((-59 - rssi) / 25)`；距離設定換算門檻：`rssi = -59 - 25 * log10(公尺)`。誤差很大，僅供參考。
+裝置有鎖定位置（`AllowedDevice::lock_rssi`）時，門檻改用 `lock_point_threshold(lock_rssi) = round(lock_rssi + 2)`，不經過距離換算；
+否則依 1 公尺校正值（`rssi_at_1m`）或裝置種類的預設值換算（`monitor.rs` 的 `evaluate`）。
+
+## 校正與訊號平滑
+- **訊號平滑**（`crates/awaylock-core/src/device.rs`）：最近 `RSSI_WINDOW` = 7 筆原始 RSSI 取 `RSSI_PERCENTILE` = 0.75 百分位數（線性內插，
+  見 `percentile` / `smoothed_rssi`），原本是中位數。理由：遮擋與衰落只會讓訊號變弱，誤差是單邊的，中位數讓距離系統性偏遠；
+  75 百分位數在 7 筆時落在第 5、6 強之間，單一筆異常偏強的讀數不影響結果。
+- **校正**（`crates/awaylock-core/src/calibration.rs`，`CalibrationTarget`）：收集按下後的原始廣播（同一次廣播的重複回報合併），
+  至少 `MIN_READINGS` = 6 筆，取同一個 0.75 百分位數，讓校正值與監控時比對的訊號一致。
+  | | 在 1 公尺校正（`OneMeter`） | 在鎖定位置校正（`LockPoint`） |
+  |---|---|---|
+  | 開始前等待 | 0 秒 | `LOCK_POINT_DELAY` = 10 秒（走到定位） |
+  | 收集時間 | 至少 6 秒、最多 30 秒 | 至少 `LOCK_POINT_MIN_TIME` = 20 秒、最多 30 秒 |
+  | 合理範圍 | -70～-35 dBm | -95～-50 dBm |
+  | 結果存在 | `AllowedDevice::rssi_at_1m` | `AllowedDevice::lock_rssi` |
+  | 用途 | 換算距離與門檻 | 直接當門檻（+`LOCK_POINT_MARGIN_DB` = 2 dB） |
+- 兩種校正值都另外依裝置名稱記在 `AllowList`（`calibrations_by_name`、`lock_points_by_name`），同名重新加入時沿用；清除時一併忘記。
+- 在鎖定位置校正期間（含倒數），`engine.rs` 每次檢查呼叫 `Monitor::hold`：不判定、不鎖定，並把連續離開次數歸零（監控名單不變）。
+  判斷是否暫停的是 `crates/awaylock-runtime/src/calibrate.rs` 的 `pauses_auto_lock`。
+- C 介面：`awaylock_calibrate_device` / `awaylock_reset_calibration`（1 公尺）、`awaylock_calibrate_lock_point` / `awaylock_reset_lock_point`（鎖定位置），
+  進度與結果放在狀態 JSON 的 `calibration_message`；Swift 端以 `lockPointSet`、`calibrated` 顯示「已設定鎖定位置」「已校正」標籤。
+- 從 v0.2.2 起發佈。尚未在實機上驗證鎖定位置校正的實際效果（例如人站在不同方向、手機放口袋時門檻是否仍合適）。
 
 ## 建置與執行
 ```bash
