@@ -2,7 +2,7 @@
 name = "awaylock-platform"
 version.workspace = true
 edition.workspace = true
-description = "awaylock 平台層：實作 core 定義的埠（藍牙掃描、鎖定螢幕、鎖定狀態、開機啟動），依 macOS / Linux 切換。"
+description = "awaylock 平台層：實作 core 定義的埠（藍牙掃描、鎖定螢幕、鎖定狀態、開機啟動），依 macOS / Linux / Windows 切換。"
 
 [dependencies]
 awaylock-core = { workspace = true }
@@ -13,3 +13,10 @@ auto-launch = "0.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Shutdown",
+] }

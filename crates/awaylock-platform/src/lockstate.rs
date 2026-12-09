@@ -45,7 +45,44 @@ impl LockStateProbe for SystemLockProbe {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+impl LockStateProbe for SystemLockProbe {
+    fn is_locked(&self) -> bool {
+        use windows_sys::Win32::System::RemoteDesktop::{
+            WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
+            WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
+        };
+
+        // 查詢目前工作階段的 SessionFlags。注意 Windows 7 / Server 2008 R2
+        // 的旗標值是相反的（已知的系統錯誤）；這裡以 Windows 10 以上為準。
+        // SAFETY: 成功時 buf 指向系統配置的 WTSINFOEXW，用完以 WTSFreeMemory 釋放。
+        unsafe {
+            let mut buf = std::ptr::null_mut();
+            let mut len = 0u32;
+            let ok = WTSQuerySessionInformationW(
+                WTS_CURRENT_SERVER_HANDLE,
+                WTS_CURRENT_SESSION,
+                WTSSessionInfoEx,
+                &mut buf,
+                &mut len,
+            );
+            if ok == 0 || buf.is_null() {
+                return false;
+            }
+            let locked = if (len as usize) >= std::mem::size_of::<WTSINFOEXW>() {
+                let info = &*(buf as *const WTSINFOEXW);
+                info.Level == 1
+                    && info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32
+            } else {
+                false
+            };
+            WTSFreeMemory(buf.cast());
+            locked
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 impl LockStateProbe for SystemLockProbe {
     fn is_locked(&self) -> bool {
         false

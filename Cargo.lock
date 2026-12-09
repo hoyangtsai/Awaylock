@@ -201,6 +201,7 @@ dependencies = [
  "core-foundation 0.10.1",
  "futures",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
