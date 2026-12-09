@@ -16,7 +16,7 @@ pub struct SharedState {
     pub allowlist: AllowList,
     pub monitor: Monitor,
     pub last_check: Option<Instant>,
-    /// 各裝置的「在 1 公尺校正」進度。
+    /// 各裝置的校正進度（在 1 公尺校正、在鎖定位置校正）。
     pub calibrations: HashMap<String, CalibrationStatus>,
 }
 
@@ -50,6 +50,10 @@ pub fn spawn(
                 let allowed = st.allowlist.devices().to_vec();
                 let threshold = st.settings.threshold();
                 st.last_check = Some(now);
+                if crate::calibrate::pauses_auto_lock(&st) {
+                    st.monitor.hold("正在校正鎖定位置，暫停自動鎖定");
+                    continue;
+                }
                 let snap = Snapshot {
                     now,
                     screen_locked,

@@ -16,7 +16,7 @@ pub mod ports;
 pub mod settings;
 
 pub use allowlist::{AllowList, AllowedDevice};
-pub use calibration::{Calibration, CalibrationError};
+pub use calibration::{Calibration, CalibrationError, CalibrationTarget};
 pub use device::{DeviceKind, NearbyDevice};
 pub use monitor::{Action, Monitor, MonitorConfig, Phase, Presence, Snapshot};
 pub use settings::Settings;

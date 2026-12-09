@@ -1,12 +1,12 @@
 //! 設定視窗（egui）。分頁：General / Devices / Debug（僅開發版）/ About。
 
-use awaylock_runtime::calibrate::{self, CalibrationStatus};
+use awaylock_runtime::calibrate;
 use awaylock_runtime::config;
 use awaylock_runtime::engine::Shared;
 use crate::tray::{self, Tray};
 use awaylock_core::distance::format_meters;
 use awaylock_core::ports::{Autostart, DeviceSource};
-use awaylock_core::NearbyDevice;
+use awaylock_core::{CalibrationTarget, NearbyDevice};
 #[cfg(debug_assertions)]
 use awaylock_core::Phase;
 use eframe::egui::{self, Align, Color32, Layout, RichText, Vec2, ViewportCommand};
@@ -281,8 +281,8 @@ impl App {
 
         let mut to_add: Vec<(String, String)> = vec![];
         let mut to_remove: Vec<String> = vec![];
-        let mut to_calibrate: Option<String> = None;
-        let mut to_reset: Option<String> = None;
+        let mut to_calibrate: Option<(String, CalibrationTarget)> = None;
+        let mut to_reset: Option<(String, CalibrationTarget)> = None;
 
         {
             let st = self.shared.lock().unwrap();
@@ -304,6 +304,9 @@ impl App {
                             if a.rssi_at_1m.is_some() {
                                 text.push_str(" · 已校正");
                             }
+                            if a.lock_rssi.is_some() {
+                                text.push_str(" · 已設定鎖定位置");
+                            }
                             caption(ui, &text);
                             if let Some(status) = st.calibrations.get(&a.id) {
                                 caption(ui, &status.message());
@@ -313,26 +316,48 @@ impl App {
                             if ui.button("移除").clicked() {
                                 to_remove.push(a.id.clone());
                             }
-                            let calibrating = st.calibrations.get(&a.id).is_some_and(CalibrationStatus::is_running);
-                            let label = if calibrating { "校正中…" } else { "在 1 公尺校正" };
+                            let status = st.calibrations.get(&a.id).filter(|s| s.is_running());
+                            let calibrating = status.is_some();
+                            let busy = |t: CalibrationTarget| status.is_some_and(|s| s.target() == t);
+                            let can_start = seen_dev.is_some() && !calibrating;
+
+                            let label = if busy(CalibrationTarget::LockPoint) { "校正中…" } else { "設定鎖定位置" };
                             if ui
-                                .add_enabled(seen_dev.is_some() && !calibrating, egui::Button::new(label))
+                                .add_enabled(can_start, egui::Button::new(label))
+                                .on_hover_text(
+                                    "按下後 10 秒內帶著裝置走到希望觸發鎖定的位置並停住約 20 秒；                                     之後這個裝置一離開到那裡就鎖定，不再依離開距離判斷。校正期間暫停自動鎖定。",
+                                )
+                                .clicked()
+                            {
+                                to_calibrate = Some((a.id.clone(), CalibrationTarget::LockPoint));
+                            }
+                            if a.lock_rssi.is_some()
+                                && ui.add_enabled(!calibrating, egui::Button::new("清除鎖定位置")).clicked()
+                            {
+                                to_reset = Some((a.id.clone(), CalibrationTarget::LockPoint));
+                            }
+
+                            let label = if busy(CalibrationTarget::OneMeter) { "校正中…" } else { "在 1 公尺校正" };
+                            if ui
+                                .add_enabled(can_start, egui::Button::new(label))
                                 .on_hover_text("把裝置放在離 Mac 約 1 公尺處，按下後保持不動幾秒")
                                 .clicked()
                             {
-                                to_calibrate = Some(a.id.clone());
+                                to_calibrate = Some((a.id.clone(), CalibrationTarget::OneMeter));
                             }
                             if a.rssi_at_1m.is_some()
                                 && ui.add_enabled(!calibrating, egui::Button::new("重設校正")).clicked()
                             {
-                                to_reset = Some(a.id.clone());
+                                to_reset = Some((a.id.clone(), CalibrationTarget::OneMeter));
                             }
                         });
                     });
                     ui.separator();
                 }
                 if !st.allowlist.is_empty() {
-                    caption(ui, "距離不準時：把裝置放在離 Mac 約 1 公尺處，按「在 1 公尺校正」後保持不動；iPhone 請先解鎖並保持螢幕亮著。");
+                    caption(ui, "最準的做法：按「設定鎖定位置」，帶著裝置走到希望鎖定的位置停住，之後走到那裡就會鎖定。\
+                                 只想讓顯示的距離準一點：把裝置放在離 Mac 約 1 公尺處，按「在 1 公尺校正」。\
+                                 iPhone 請先解鎖並保持螢幕亮著。");
                 }
 
                 ui.add_space(12.0);
@@ -360,11 +385,11 @@ impl App {
             });
         }
 
-        if let Some(id) = to_calibrate {
-            calibrate::start(&self.shared, &self.source, &id);
+        if let Some((id, target)) = to_calibrate {
+            calibrate::start(&self.shared, &self.source, &id, target);
         }
-        if let Some(id) = to_reset {
-            calibrate::reset(&self.shared, &id);
+        if let Some((id, target)) = to_reset {
+            calibrate::reset(&self.shared, &id, target);
         }
 
         if !to_add.is_empty() || !to_remove.is_empty() {

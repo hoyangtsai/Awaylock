@@ -14,7 +14,8 @@ pub struct NearbyDevice {
     /// Apple 裝置的識別碼會定期更換。
     pub id: String,
     pub name: Option<String>,
-    /// 平滑後的訊號強度（dBm）：最近 [`RSSI_WINDOW`] 筆原始值的中位數。
+    /// 平滑後的訊號強度（dBm）：最近 [`RSSI_WINDOW`] 筆原始值的第 [`RSSI_PERCENTILE`] 百分位數
+    /// （偏向較強的讀數，見 [`smoothed_rssi`]）。
     pub rssi: i32,
     /// 最近的原始 RSSI（dBm）與收到的時間，最舊的在前；超過 [`SAMPLE_TTL`] 的會被丟棄。
     samples: VecDeque<(Instant, i32)>,
@@ -178,12 +179,12 @@ impl NearbyDevice {
         classify(self.name.as_deref(), self.is_apple, &self.apple_types)
     }
 
-    /// 收到新的廣播：更新訊號（中位數）、距離（指數平滑）、名稱與時間。
+    /// 收到新的廣播：更新訊號（百分位數）、距離（指數平滑）、名稱與時間。
     ///
     /// - 無效的 RSSI（見 [`is_valid_rssi`]）不進入視窗，但仍視為「看到了這個裝置」，
     ///   會更新 `last_seen`、名稱與 Apple 旗標。
     /// - 超過 [`SAMPLE_TTL`] 的舊樣本會先被丟棄；若全都過期，視為重新開始觀察。
-    /// - 視窗填滿（[`RSSI_WINDOW`] 筆）之前，距離直接取中位數的換算值，避免被第一筆離群值拖偏。
+    /// - 視窗填滿（[`RSSI_WINDOW`] 筆）之前，距離直接取平滑訊號的換算值，避免被第一筆離群值拖偏。
     /// - [`BURST_WINDOW`] 內收到的多筆讀數視為同一次廣播，只保留最強的一筆。
     /// - 名稱改變而使 1 公尺 RSSI 不同時，距離立即以新的值重算。
     pub fn update(&mut self, rssi: i32, name: Option<String>, is_apple: bool, now: Instant) {
@@ -222,7 +223,7 @@ impl NearbyDevice {
                     return;
                 }
                 last.1 = rssi;
-                // 最新樣本被改寫：中位數與距離都要重算，距離從套用這筆樣本之前的值重新平滑，
+                // 最新樣本被改寫：平滑訊號與距離都要重算，距離從套用這筆樣本之前的值重新平滑，
                 // 不會因同一次廣播被回報多次而多平滑一步
                 self.refresh_distance();
                 return;
@@ -237,9 +238,9 @@ impl NearbyDevice {
         self.refresh_distance();
     }
 
-    /// 由目前的樣本重算中位數，並以 `distance_before_last` 為起點更新距離。
+    /// 由目前的樣本重算平滑訊號，並以 `distance_before_last` 為起點更新距離。
     fn refresh_distance(&mut self) {
-        self.rssi = median(self.samples.iter().map(|&(_, r)| r));
+        self.rssi = smoothed_rssi(self.samples.iter().map(|&(_, r)| r));
         let target = estimated_meters_with(self.rssi, self.rssi_at_1m);
         self.distance_m = if self.seen < RSSI_WINDOW {
             target
@@ -260,8 +261,15 @@ impl NearbyDevice {
     }
 }
 
-/// RSSI 中位數視窗大小（最近幾筆）。
+/// RSSI 平滑視窗大小（最近幾筆）。
 pub const RSSI_WINDOW: usize = 7;
+
+/// 平滑訊號取視窗內的哪個百分位數（0 = 最弱、1 = 最強）。
+///
+/// 人體遮擋、口袋、多路徑衰落只會讓訊號「變弱」，不會讓它變強，所以誤差是單邊的：
+/// 取中位數會讓距離系統性地偏遠。取較強的 75 百分位數比較接近沒有遮擋時的真實訊號，
+/// 7 筆時落在第 5、6 強之間，單一筆異常偏強的讀數仍不會影響結果。
+pub const RSSI_PERCENTILE: f64 = 0.75;
 
 /// 這段時間內收到的讀數視為同一次廣播。iPhone 約每 270 ms、Apple Watch 約每 185 ms 廣播一次，
 /// 重複回報則在 0～2 ms 內，所以 50 ms 能分開兩者。
@@ -279,24 +287,22 @@ pub fn is_valid_rssi(rssi: i32) -> bool {
     rssi < 0
 }
 
-/// 取中位數；筆數為偶數時取中間兩筆平均（四捨五入）。空集合回傳 0。
-pub fn median(samples: impl IntoIterator<Item = i32>) -> i32 {
-    let mut buf = [0i32; RSSI_WINDOW];
-    let mut n = 0;
-    for r in samples.into_iter().take(RSSI_WINDOW) {
-        buf[n] = r;
-        n += 1;
+/// 取第 `p` 百分位數（0 = 最小、1 = 最大），落在兩筆之間時線性內插。空集合回傳 `None`。
+pub fn percentile(samples: impl IntoIterator<Item = i32>, p: f64) -> Option<f64> {
+    let mut v: Vec<i32> = samples.into_iter().collect();
+    if v.is_empty() {
+        return None;
     }
-    if n == 0 {
-        return 0;
-    }
-    let v = &mut buf[..n];
     v.sort_unstable();
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (f64::from(v[n / 2 - 1] + v[n / 2]) / 2.0).round() as i32
-    }
+    let pos = p.clamp(0.0, 1.0) * (v.len() - 1) as f64;
+    let (lo, hi) = (pos.floor() as usize, pos.ceil() as usize);
+    let (a, b) = (f64::from(v[lo]), f64::from(v[hi]));
+    Some(a + (b - a) * (pos - lo as f64))
+}
+
+/// 平滑後的訊號（dBm）：第 [`RSSI_PERCENTILE`] 百分位數，四捨五入。空集合回傳 0。
+pub fn smoothed_rssi(samples: impl IntoIterator<Item = i32>) -> i32 {
+    percentile(samples, RSSI_PERCENTILE).map_or(0, |r| r.round() as i32)
 }
 
 /// 距離的指數平滑：舊值 85%、新值 15%。
@@ -334,10 +340,28 @@ mod tests {
     }
 
     #[test]
-    fn median_odd_and_even() {
-        assert_eq!(median([-70, -60, -90]), -70);
-        assert_eq!(median([-60, -70]), -65);
-        assert_eq!(median([]), 0);
+    fn percentile_interpolates() {
+        assert_eq!(percentile([-70, -60, -90], 0.5), Some(-70.0));
+        assert_eq!(percentile([-60, -70], 0.5), Some(-65.0));
+        assert_eq!(percentile([-90, -60, -70], 0.0), Some(-90.0));
+        assert_eq!(percentile([-90, -60, -70], 1.0), Some(-60.0));
+        // 7 筆時 75 百分位數落在第 5、6 筆（由弱到強）之間
+        assert_eq!(percentile([-80, -78, -76, -74, -72, -70, -60], 0.75), Some(-71.0));
+        assert_eq!(percentile([], 0.75), None);
+        assert_eq!(smoothed_rssi([]), 0);
+        assert_eq!(smoothed_rssi([-65]), -65);
+    }
+
+    #[test]
+    fn fades_do_not_pull_the_signal_down() {
+        // 本來穩定在 -65，其中 3 筆因遮擋衰落到 -80：中位數會被拖到 -65 與 -80 之間的邊緣，
+        // 75 百分位數仍是 -65
+        let mut clk = Clock::new();
+        let mut d = dev(-65);
+        for r in [-80, -65, -80, -65, -80, -65] {
+            d.update(r, None, false, clk.next());
+        }
+        assert_eq!(d.rssi, -65);
     }
 
     #[test]
@@ -365,10 +389,10 @@ mod tests {
 
     #[test]
     fn outlier_first_sample_does_not_skew_distance() {
-        // 第一筆 -45（約 0.3 m）是離群值，其餘都在 -72 附近（約 4 m）
+        // 第一筆 -45（約 0.3 m）是離群值，其餘都是 -72（約 4 m）
         let mut clk = Clock::new();
         let mut d = dev(-45);
-        for r in [-72, -71, -73, -72, -70, -72] {
+        for r in [-72; 6] {
             d.update(r, None, false, clk.next());
         }
         assert_eq!(d.rssi, -72);
@@ -508,16 +532,22 @@ mod tests {
         for _ in 0..6 {
             d.update(-59, None, false, clk.next()); // 視窗填滿 7 筆 -59
         }
-        for _ in 0..3 {
-            d.update(-80, None, false, clk.next()); // 4 筆 -59 + 3 筆 -80，中位數仍為 -59
+        for _ in 0..4 {
+            // 3 筆 -59 + 4 筆 -80：偏強的百分位數仍是 -59（一半以上的讀數變弱也可能只是遮擋）
+            d.update(-80, None, false, clk.next());
         }
         assert_eq!(d.rssi, -59);
         assert!((d.meters() - 1.0).abs() < 1e-9);
-        // 第 4 筆 -80：中位數翻成 -80，距離只往目標走 15%
+        // 第 5 筆 -80（2 筆 -59 + 5 筆 -80）：-59 與 -80 之間內插，四捨五入為 -70
+        d.update(-80, None, false, clk.next());
+        assert_eq!(d.rssi, -70);
+        let first = 1.0 * 0.85 + estimated_meters(-70) * 0.15;
+        assert!((d.meters() - first).abs() < 1e-9, "{} vs {first}", d.meters());
+        // 第 6 筆 -80：訊號翻成 -80，距離仍只往目標走 15%
         d.update(-80, None, false, clk.next());
         assert_eq!(d.rssi, -80);
         let target = estimated_meters(-80);
-        let expected = 1.0 * 0.85 + target * 0.15;
+        let expected = first * 0.85 + target * 0.15;
         assert!((d.meters() - expected).abs() < 1e-9, "{} vs {expected}", d.meters());
         assert!(d.meters() < target);
     }
@@ -630,14 +660,15 @@ mod tests {
         for _ in 1..RSSI_WINDOW {
             d.update(-59, None, false, clk.next());
         }
-        for _ in 0..3 {
-            d.update(-70, None, false, clk.next()); // 4 筆 -59 + 3 筆 -70
+        for _ in 0..4 {
+            d.update(-70, None, false, clk.next()); // 3 筆 -59 + 4 筆 -70
         }
+        assert_eq!(d.rssi, -59);
         let before = d.meters();
         let t = clk.next();
-        d.update(-70, None, false, t); // 中位數翻成 -70
-        assert_eq!(d.rssi, -70);
-        // 同一次廣播較強的回報：中位數回到 -59，距離也要跟著回到合併前的值，而不是停在 -70 的結果
+        d.update(-70, None, false, t); // 2 筆 -59 + 5 筆 -70：訊號變成 -65
+        assert_eq!(d.rssi, -65);
+        // 同一次廣播較強的回報：訊號回到 -59，距離也要跟著回到合併前的值，而不是停在 -65 的結果
         d.update(-50, None, false, t + Duration::from_millis(1));
         assert_eq!(d.rssi, -59);
         let expected = smooth_distance(before, estimated_meters(-59));

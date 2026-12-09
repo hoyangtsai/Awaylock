@@ -110,6 +110,33 @@ pub unsafe extern "C" fn awaylock_reset_calibration(id: *const c_char) {
     }
 }
 
+/// 開始「在鎖定位置校正」：先倒數 10 秒讓使用者帶著裝置走到希望觸發鎖定的位置，
+/// 再收集讀數，結果直接當成該裝置的離開門檻。期間暫停自動鎖定。
+/// 進度與結果見狀態 JSON 的 `calibrating`、`calibration_message`、`lock_point_set`。
+///
+/// 回傳值同 [`awaylock_calibrate_device`]。
+///
+/// # Safety
+/// `id` 必須是有效、以 NUL 結尾的 C 字串。
+#[no_mangle]
+pub unsafe extern "C" fn awaylock_calibrate_lock_point(id: *const c_char) -> i32 {
+    match (RUNTIME.get(), from_c(id)) {
+        (Some(rt), Some(id)) => rt.calibrate_lock_point(&id) as i32,
+        _ => -1,
+    }
+}
+
+/// 清除裝置的鎖定位置，改回依離開距離判斷。
+///
+/// # Safety
+/// `id` 必須是有效、以 NUL 結尾的 C 字串。
+#[no_mangle]
+pub unsafe extern "C" fn awaylock_reset_lock_point(id: *const c_char) {
+    if let (Some(rt), Some(id)) = (RUNTIME.get(), from_c(id)) {
+        rt.reset_lock_point(&id);
+    }
+}
+
 /// 釋放本函式庫回傳的字串。
 ///
 /// # Safety

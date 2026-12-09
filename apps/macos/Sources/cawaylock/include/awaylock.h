@@ -38,6 +38,12 @@ int awaylock_calibrate_device(const char *id);
 // 清除裝置的 1 公尺校正。
 void awaylock_reset_calibration(const char *id);
 
+// 開始「在鎖定位置校正」：倒數 10 秒讓使用者走到希望觸發鎖定的位置，再收集讀數，
+// 結果直接當成該裝置的離開門檻；期間暫停自動鎖定。回傳值同 awaylock_calibrate_device。
+int awaylock_calibrate_lock_point(const char *id);
+// 清除裝置的鎖定位置，改回依離開距離判斷。
+void awaylock_reset_lock_point(const char *id);
+
 // 釋放函式庫回傳的字串。
 void awaylock_free_string(char *s);
 

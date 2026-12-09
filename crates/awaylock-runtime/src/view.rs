@@ -18,7 +18,9 @@ pub struct AllowedView {
     pub distance_m: Option<f64>,
     /// 使用者已在 1 公尺處校正過。
     pub calibrated: bool,
-    /// 正在收集校正讀數。
+    /// 使用者已在鎖定位置校正過：這個裝置依鎖定位置判斷離開，不看離開距離。
+    pub lock_point_set: bool,
+    /// 正在校正（等待走到定位或收集讀數）。
     pub calibrating: bool,
     /// 最近一次校正的進度或結果訊息。
     pub calibration_message: Option<String>,
@@ -73,6 +75,7 @@ impl Runtime {
                     seen: seen_dev.is_some(),
                     distance_m: seen_dev.map(|d| d.meters_calibrated(a.rssi_at_1m)),
                     calibrated: a.rssi_at_1m.is_some(),
+                    lock_point_set: a.lock_rssi.is_some(),
                     calibrating: st.calibrations.get(&a.id).is_some_and(CalibrationStatus::is_running),
                     calibration_message: st.calibrations.get(&a.id).map(CalibrationStatus::message),
                 }
@@ -138,6 +141,8 @@ mod debug {
         pub reason: String,
         pub armed: bool,
         pub rssi: Option<i32>,
+        /// 鎖定位置校正量到的 RSSI（dBm）；沒有校正時為 null。
+        pub lock_rssi: Option<f64>,
         pub distance_m: Option<f64>,
         pub age_secs: Option<u64>,
     }
@@ -196,6 +201,7 @@ mod debug {
                     reason: p.reason,
                     armed: m.is_armed(&a.id),
                     rssi: d.map(|d| d.rssi),
+                    lock_rssi: a.lock_rssi,
                     distance_m: d.map(|d| d.meters_calibrated(a.rssi_at_1m)),
                     age_secs: d.map(|d| now.saturating_duration_since(d.last_seen).as_secs()),
                 }
@@ -248,7 +254,7 @@ mod tests {
     use super::*;
     use crate::engine::SharedState;
     use awaylock_core::ports::{Autostart, DeviceSource};
-    use awaylock_core::{AllowList, Settings};
+    use awaylock_core::{AllowList, CalibrationTarget, Settings};
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -407,18 +413,24 @@ mod tests {
 
     /// 同步跑完整個校正流程（不開執行緒、間隔 60 ms 讓每次快照都是新樣本）。
     fn run_calibration(rt: &Runtime, id: &str) -> crate::calibrate::StartResult {
+        run_calibration_for(rt, id, CalibrationTarget::OneMeter)
+    }
+
+    fn fast_timing() -> crate::calibrate::Timing {
+        crate::calibrate::Timing {
+            delay: Duration::ZERO,
+            min_time: Duration::from_millis(600),
+            max_time: Duration::from_millis(1500),
+            interval: Duration::from_millis(60),
+        }
+    }
+
+    fn run_calibration_for(rt: &Runtime, id: &str, target: CalibrationTarget) -> crate::calibrate::StartResult {
         use crate::calibrate::{begin, collect, finish, StartResult};
-        let r = begin(&rt.shared, rt.source.as_ref(), id);
+        let r = begin(&rt.shared, rt.source.as_ref(), id, target);
         if r == StartResult::Started {
             assert!(rt.state().allowed[0].calibrating);
-            let cal = collect(
-                &rt.shared,
-                rt.source.as_ref(),
-                id,
-                Duration::from_millis(600),
-                Duration::from_millis(1500),
-                Duration::from_millis(60),
-            );
+            let cal = collect(&rt.shared, rt.source.as_ref(), id, target, fast_timing());
             finish(&rt.shared, id, &cal);
         }
         r
@@ -467,18 +479,65 @@ mod tests {
     fn reset_during_calibration_cancels_it() {
         use crate::calibrate::{begin, collect, finish};
         let rt = live_runtime(-49);
-        begin(&rt.shared, rt.source.as_ref(), "mine");
+        let one = CalibrationTarget::OneMeter;
+        begin(&rt.shared, rt.source.as_ref(), "mine", one);
         rt.reset_calibration("mine"); // 收集前就取消：collect 立刻結束，finish 不套用
-        let cal = collect(
-            &rt.shared,
-            rt.source.as_ref(),
-            "mine",
-            Duration::from_millis(600),
-            Duration::from_millis(1500),
-            Duration::from_millis(60),
-        );
+        let cal = collect(&rt.shared, rt.source.as_ref(), "mine", one, fast_timing());
         finish(&rt.shared, "mine", &cal);
         assert!(!rt.state().allowed[0].calibrated);
+    }
+
+    #[test]
+    fn lock_point_calibration_sets_threshold_directly() {
+        let rt = live_runtime(-78);
+        // 1 公尺校正會拒絕 -78
+        run_calibration(&rt, "mine");
+        assert!(!rt.state().allowed[0].calibrated);
+        // 在鎖定位置校正接受，並且直接決定門檻（-78 + 2 = -76）
+        run_calibration_for(&rt, "mine", CalibrationTarget::LockPoint);
+        let s = rt.state();
+        let a = &s.allowed[0];
+        assert!(a.lock_point_set && !a.calibrated && !a.calibrating, "{:?}", a.calibration_message);
+        assert!(a.calibration_message.as_deref().unwrap().starts_with("已設定鎖定位置"));
+        {
+            let st = rt.shared.lock().unwrap();
+            let allowed = &st.allowlist.devices()[0];
+            let devices = rt.source.snapshot();
+            let p = st.monitor.evaluate(allowed, &devices, st.settings.threshold(), Instant::now());
+            assert!(p.reason.contains("-76"), "{}", p.reason);
+        }
+        rt.reset_lock_point("mine");
+        let s = rt.state();
+        assert!(!s.allowed[0].lock_point_set);
+        assert!(s.allowed[0].calibration_message.is_none());
+    }
+
+    #[test]
+    fn lock_point_calibration_too_close_is_refused() {
+        let rt = live_runtime(-49);
+        run_calibration_for(&rt, "mine", CalibrationTarget::LockPoint);
+        let a = &rt.state().allowed[0];
+        assert!(!a.lock_point_set);
+        assert!(a.calibration_message.as_deref().unwrap().contains("太近"), "{:?}", a.calibration_message);
+    }
+
+    #[test]
+    fn lock_point_calibration_pauses_auto_lock_and_waits_first() {
+        use crate::calibrate::{begin, pauses_auto_lock, CalibrationStatus, StartResult};
+        let rt = live_runtime(-78);
+        assert!(!pauses_auto_lock(&rt.shared.lock().unwrap()));
+        assert_eq!(begin(&rt.shared, rt.source.as_ref(), "mine", CalibrationTarget::LockPoint), StartResult::Started);
+        {
+            let st = rt.shared.lock().unwrap();
+            assert!(pauses_auto_lock(&st));
+            assert!(matches!(st.calibrations["mine"], CalibrationStatus::Waiting { secs_left: 10, .. }));
+        }
+        let msg = rt.state().allowed[0].calibration_message.clone().unwrap();
+        assert!(msg.contains("走到"), "{msg}");
+        // 1 公尺校正不暫停
+        rt.reset_lock_point("mine");
+        begin(&rt.shared, rt.source.as_ref(), "mine", CalibrationTarget::OneMeter);
+        assert!(!pauses_auto_lock(&rt.shared.lock().unwrap()));
     }
 
     #[test]

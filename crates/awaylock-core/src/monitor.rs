@@ -8,6 +8,7 @@
 //! 4. 鎖定後清空監控名單，等電腦真的鎖定、再解鎖後才重新開始。
 
 use crate::allowlist::AllowedDevice;
+use crate::calibration::lock_point_threshold;
 use crate::device::NearbyDevice;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -121,8 +122,12 @@ impl Monitor {
         if age >= self.cfg.stale_after {
             return Presence { present: false, reason: format!("已 {} 秒沒收到廣播", age.as_secs()) };
         }
-        // 門檻依裝置 1 公尺處的訊號調整（例如 iPhone 用 -60）；使用者校正過就用校正值
-        let threshold = d.threshold_calibrated(threshold, a.rssi_at_1m);
+        // 在鎖定位置校正過：直接用量到的訊號當門檻，不經過距離模型。
+        // 否則門檻依裝置 1 公尺處的訊號調整（例如 iPhone 用 -60）；使用者校正過就用校正值
+        let threshold = match a.lock_rssi {
+            Some(r) => lock_point_threshold(r),
+            None => d.threshold_calibrated(threshold, a.rssi_at_1m),
+        };
         if d.rssi < threshold {
             return Presence { present: false, reason: format!("訊號 {} < 門檻 {}", d.rssi, threshold) };
         }
@@ -207,6 +212,17 @@ impl Monitor {
         Action::None
     }
 
+    /// 把監控中裝置的連續離開次數歸零（監控名單不變）。
+    pub fn forgive_misses(&mut self) {
+        self.misses.values_mut().for_each(|m| *m = 0);
+    }
+
+    /// 暫停判定（例如正在校正鎖定位置）：這次不檢查、不鎖定，也不累計離開次數。
+    pub fn hold(&mut self, why: &str) {
+        self.forgive_misses();
+        self.decision = why.into();
+    }
+
     fn enter_locked(&mut self) {
         self.phase = Phase::Locked;
         self.armed.clear();
@@ -244,7 +260,12 @@ mod tests {
                 monitor: Monitor::new(MonitorConfig::default()),
                 allowed: ids
                     .iter()
-                    .map(|i| AllowedDevice { id: (*i).into(), name: format!("dev-{i}"), rssi_at_1m: None })
+                    .map(|i| AllowedDevice {
+                        id: (*i).into(),
+                        name: format!("dev-{i}"),
+                        rssi_at_1m: None,
+                        lock_rssi: None,
+                    })
                     .collect(),
                 devices: HashMap::new(),
             }
@@ -368,6 +389,40 @@ mod tests {
         let p = f.monitor.evaluate(&f.allowed[0], &devices, TH, f.now());
         assert!(!p.present, "{}", p.reason);
         assert!(p.reason.contains("-62"), "{}", p.reason);
+    }
+
+    #[test]
+    fn lock_point_overrides_distance_threshold() {
+        let mut f = Fixture::new(&["a"]);
+        // 在鎖定位置量到 -68：門檻 -66，與離開距離（-76）和 1 公尺校正都無關
+        f.allowed[0].lock_rssi = Some(-68.0);
+        f.allowed[0].rssi_at_1m = Some(-45.0);
+        let mut devices = HashMap::new();
+        devices.insert("a".to_string(), NearbyDevice::new("a".into(), Some("My iPhone".into()), -67, true, f.now()));
+        let p = f.monitor.evaluate(&f.allowed[0], &devices, TH, f.now());
+        assert!(!p.present, "{}", p.reason);
+        assert!(p.reason.contains("-66"), "{}", p.reason);
+        devices.insert("a".to_string(), NearbyDevice::new("a".into(), Some("My iPhone".into()), -66, true, f.now()));
+        assert!(f.monitor.evaluate(&f.allowed[0], &devices, TH, f.now()).present);
+    }
+
+    #[test]
+    fn hold_forgives_misses_but_keeps_devices_armed() {
+        let mut f = Fixture::new(&["a"]);
+        f.see("a", -60);
+        f.tick();
+        f.see("a", -90);
+        f.tick();
+        f.tick();
+        assert_eq!(f.monitor.max_misses(), 2);
+        f.monitor.hold("校正中");
+        assert_eq!(f.monitor.max_misses(), 0);
+        assert!(f.monitor.is_armed("a"));
+        assert_eq!(f.monitor.decision(), "校正中");
+        // 之後要重新累計 3 次才鎖定
+        assert_eq!(f.tick(), Action::None);
+        assert_eq!(f.tick(), Action::None);
+        assert!(matches!(f.tick(), Action::Lock { .. }));
     }
 
     #[test]

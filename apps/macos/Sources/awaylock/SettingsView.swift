@@ -130,19 +130,30 @@ struct DevicesView: View {
                         }
                     }
                     Spacer()
-                    if a.calibrated {
-                        Button("重設校正") { core.resetCalibration(id: a.id) }
-                            .disabled(a.calibrating)
-                            .help("改回依裝置種類的預設值")
+                    Menu(a.calibrating ? "校正中…" : "校正") {
+                        Button("設定鎖定位置…") { core.calibrateLockPoint(id: a.id) }
+                            .disabled(!a.seen)
+                            .help("按下後 10 秒內帶著裝置走到希望觸發鎖定的位置並停住約 20 秒")
+                        Button("在 1 公尺校正") { core.calibrate(id: a.id) }
+                            .disabled(!a.seen)
+                            .help("把裝置放在離 Mac 約 1 公尺處，按下後保持不動幾秒")
+                        if a.lockPointSet || a.calibrated {
+                            Divider()
+                        }
+                        if a.lockPointSet {
+                            Button("清除鎖定位置") { core.resetLockPoint(id: a.id) }
+                        }
+                        if a.calibrated {
+                            Button("重設 1 公尺校正") { core.resetCalibration(id: a.id) }
+                        }
                     }
-                    Button(a.calibrating ? "校正中…" : "在 1 公尺校正") { core.calibrate(id: a.id) }
-                        .disabled(!a.seen || a.calibrating)
-                        .help("把裝置放在離 Mac 約 1 公尺處，按下後保持不動幾秒")
+                    .fixedSize()
+                    .disabled(a.calibrating)
                     Button("移除") { core.remove(id: a.id) }
                 }
             }
             if !core.state.allowed.isEmpty {
-                Text("距離不準時：把裝置放在離 Mac 約 1 公尺處，按「在 1 公尺校正」後保持不動；iPhone 請先解鎖並保持螢幕亮著。")
+                Text("最準的做法：選「校正 › 設定鎖定位置…」，10 秒內帶著裝置走到希望鎖定的位置並停住約 20 秒，之後走到那裡就會鎖定（校正期間暫停自動鎖定）。只想讓顯示的距離準一點：放在離 Mac 約 1 公尺處，選「在 1 公尺校正」。iPhone 請先解鎖並保持螢幕亮著。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -203,8 +214,9 @@ struct DevicesView: View {
     }
 
     private func statusText(for a: AllowedInfo) -> String {
-        guard a.seen, let m = a.distanceM else { return a.calibrated ? "未偵測到 · 已校正" : "未偵測到" }
-        return "在附近 · 約 \(formatMeters(m))" + (a.calibrated ? " · 已校正" : "")
+        let tags = (a.calibrated ? " · 已校正" : "") + (a.lockPointSet ? " · 已設定鎖定位置" : "")
+        guard a.seen, let m = a.distanceM else { return "未偵測到" + tags }
+        return "在附近 · 約 \(formatMeters(m))" + tags
     }
 }
 

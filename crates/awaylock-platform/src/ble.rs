@@ -198,6 +198,6 @@ mod tests {
         adv(&mut m, -60, t0);
         adv(&mut m, -70, t0 + Duration::from_secs(1));
         assert_eq!(m.len(), 1);
-        assert_eq!(m["d"].rssi, -65); // 兩筆的中位數
+        assert_eq!(m["d"].rssi, -63); // 兩筆的 75 百分位數：-60 與 -70 之間偏強的一側
     }
 }

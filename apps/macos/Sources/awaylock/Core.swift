@@ -9,6 +9,7 @@ struct AllowedInfo: Decodable, Identifiable {
     let seen: Bool
     let distanceM: Double?
     let calibrated: Bool
+    let lockPointSet: Bool
     let calibrating: Bool
     let calibrationMessage: String?
 }
@@ -131,6 +132,17 @@ final class Core: ObservableObject {
 
     func resetCalibration(id: String) {
         awaylock_reset_calibration(id)
+        refresh()
+    }
+
+    /// 開始「在鎖定位置校正」。倒數後收集讀數，進度與結果會出現在該裝置的 `calibrationMessage`。
+    func calibrateLockPoint(id: String) {
+        awaylock_calibrate_lock_point(id)
+        refresh()
+    }
+
+    func resetLockPoint(id: String) {
+        awaylock_reset_lock_point(id)
         refresh()
     }
 

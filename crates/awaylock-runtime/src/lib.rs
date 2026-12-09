@@ -9,6 +9,7 @@ pub mod engine;
 pub mod view;
 
 use awaylock_core::ports::{Autostart, DeviceSource};
+use awaylock_core::CalibrationTarget;
 use awaylock_platform::{BleScanner, SystemAutostart, SystemLockProbe, SystemLocker};
 use engine::Shared;
 use std::sync::{Arc, Mutex};
@@ -66,12 +67,23 @@ impl Runtime {
 
     /// 開始「在 1 公尺校正」：在背景收集數秒的讀數，進度與結果見狀態的 `calibration_message`。
     pub fn calibrate_device(&self, id: &str) -> calibrate::StartResult {
-        calibrate::start(&self.shared, &self.source, id)
+        calibrate::start(&self.shared, &self.source, id, CalibrationTarget::OneMeter)
     }
 
-    /// 清除校正，改回依裝置種類的預設值。
+    /// 清除 1 公尺校正，改回依裝置種類的預設值。
     pub fn reset_calibration(&self, id: &str) {
-        calibrate::reset(&self.shared, id);
+        calibrate::reset(&self.shared, id, CalibrationTarget::OneMeter);
+    }
+
+    /// 開始「在鎖定位置校正」：倒數讓使用者走到定位，再收集讀數；期間暫停自動鎖定。
+    /// 進度與結果見狀態的 `calibration_message`。
+    pub fn calibrate_lock_point(&self, id: &str) -> calibrate::StartResult {
+        calibrate::start(&self.shared, &self.source, id, CalibrationTarget::LockPoint)
+    }
+
+    /// 清除鎖定位置，改回依離開距離判斷。
+    pub fn reset_lock_point(&self, id: &str) {
+        calibrate::reset(&self.shared, id, CalibrationTarget::LockPoint);
     }
 
     pub fn remove_device(&self, id: &str) {
